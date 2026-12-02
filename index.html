@@ -603,6 +603,17 @@ details > .stack { display: grid; gap: 12px; }
         <div class="cal" id="cal"></div>
         <p class="cap">Darker means more habits done that day.</p>
       </section>
+
+      <details class="plancard" id="moveCard">
+        <summary><b>Move my data between copies</b></summary>
+        <p class="cap">Your Claude copy and your GitHub copy do not sync. Copy from one, paste into the other. Pasting adds to what is already here and does not delete anything.</p>
+        <button type="button" class="btn" id="mvCopy">1. Copy my data from this copy</button>
+        <textarea id="mvOut" rows="3" readonly placeholder="Your data appears here after you tap Copy" style="width:100%"></textarea>
+        <p class="cap" id="mvMsg" aria-live="polite"></p>
+        <label for="mvIn" class="cap">2. Paste data from the other copy here, then tap Add it</label>
+        <textarea id="mvIn" rows="3" placeholder="Paste here" style="width:100%"></textarea>
+        <button type="button" class="btn alt" id="mvGo">Add it to this copy</button>
+      </details>
     </section>
 
     <!-- PURPOSE -->
@@ -3002,6 +3013,51 @@ details > .stack { display: grid; gap: 12px; }
       else setStatus('Saved to your account');
     } catch (e) { ref = null; setStatus('Saved on this device'); }
   }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('#mvCopy,#mvGo') : null;
+    if (!t) return;
+    var msg = document.getElementById('mvMsg');
+    if (t.id === 'mvCopy') {
+      var txt = JSON.stringify({ keelBackup: 1, S: S });
+      var out = document.getElementById('mvOut');
+      out.value = txt; out.focus(); out.select();
+      var done = function (ok) { msg.textContent = ok ? 'Copied (' + Math.round(txt.length / 1024) + ' KB). Now open the other copy and paste it into step 2.' : 'Tap inside the box, Select all, then Copy (' + Math.round(txt.length / 1024) + ' KB).'; };
+      try { navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { done(false); }); } catch (er) { done(false); }
+      return;
+    }
+    var raw = document.getElementById('mvIn').value.trim(), d;
+    try { d = JSON.parse(raw); } catch (er) { msg.textContent = 'That does not look like Keel data. Copy it again from the other copy.'; return; }
+    var src = d && d.keelBackup && d.S && typeof d.S === 'object' ? d.S : null;
+    if (!src) { msg.textContent = 'That does not look like Keel data. Copy it again from the other copy.'; return; }
+    var nr = 0, nf = 0, nm = 0;
+    (src.recipes || []).forEach(function (r) {
+      var i = -1; (S.recipes || []).forEach(function (x, k) { if (x.id === r.id) i = k; });
+      if (i >= 0) S.recipes[i] = r; else { S.recipes.push(r); nr++; }
+    });
+    (src.foods || []).forEach(function (f) {
+      var i = -1; (S.foods || []).forEach(function (x, k) { if (x.id === f.id) i = k; });
+      if (i >= 0) S.foods[i] = f; else { S.foods.push(f); nf++; }
+    });
+    Object.keys(src.days || {}).forEach(function (k) {
+      var sd = src.days[k], ld = S.days[k] = S.days[k] || {};
+      Object.keys(sd).forEach(function (key) {
+        if (key === 'meals') {
+          ld.meals = ld.meals || [];
+          (sd.meals || []).forEach(function (m) { if (!ld.meals.some(function (x) { return x.id === m.id; })) { ld.meals.push(m); nm++; } });
+        } else if (ld[key] === undefined || ld[key] === null || ld[key] === '' || (Array.isArray(ld[key]) && !ld[key].length)) ld[key] = sd[key];
+      });
+    });
+    Object.keys(src).forEach(function (key) {
+      if (key === 'recipes' || key === 'foods' || key === 'days' || key === 'updated') return;
+      if (key === 'vids') { S.vids = S.vids || {}; Object.keys(src.vids || {}).forEach(function (v) { if (!S.vids[v]) S.vids[v] = src.vids[v]; }); return; }
+      var cur = S[key], empty = cur === undefined || cur === null || cur === '' || (Array.isArray(cur) && !cur.length) || (typeof cur === 'object' && !Array.isArray(cur) && !Object.keys(cur).length);
+      if (empty) S[key] = src[key];
+    });
+    try { touch(); paintAll(); } catch (er) {}
+    document.getElementById('mvIn').value = '';
+    msg.textContent = 'Done. Added ' + nr + ' recipes, ' + nf + ' foods and ' + nm + ' logged items. Check the Recipes tab.';
+  });
 
   buildStatic();
   showPane('list');
